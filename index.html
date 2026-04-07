@@ -1,0 +1,1123 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#000011" />
+  <!-- WebXR / Quest 3S meta tags -->
+  <meta http-equiv="origin-trial" content="" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+
+  <title>Le Voyage de la Donnée — HCP Maroc</title>
+
+  <script src="https://aframe.io/releases/1.4.2/aframe.min.js"></script>
+
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { background: #000011; overflow: hidden; font-family: 'Segoe UI', sans-serif; }
+
+    /* ── Splash Screen ── */
+    #splash {
+      position: fixed; inset: 0; z-index: 9999;
+      background: radial-gradient(ellipse at center, #000033 0%, #000011 70%, #000 100%);
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 20px;
+      transition: opacity 1.2s ease;
+    }
+    #splash.hidden { opacity: 0; pointer-events: none; }
+    #splash .logo {
+      font-size: clamp(1.4rem, 4vw, 2.2rem); font-weight: 700; letter-spacing: .15em;
+      color: #00d4ff; text-shadow: 0 0 30px #00d4ff88;
+      text-align: center; padding: 0 20px;
+    }
+    #splash .subtitle {
+      font-size: clamp(.9rem, 2.5vw, 1.2rem); color: #88ccff;
+      text-align: center; padding: 0 30px; line-height: 1.6;
+    }
+    #splash .hcp-badge {
+      font-size: .75rem; color: #4488aa; letter-spacing: .2em;
+      text-transform: uppercase; margin-top: 8px;
+    }
+    #splash .orbit-ring {
+      width: clamp(80px,18vw,120px); height: clamp(80px,18vw,120px);
+      border: 2px solid #00d4ff44; border-top-color: #00d4ff;
+      border-radius: 50%; animation: spin 2s linear infinite;
+      position: relative;
+    }
+    #splash .orbit-ring::after {
+      content: ''; position: absolute;
+      top: 50%; left: 50%; transform: translate(-50%,-50%);
+      width: 60%; height: 60%;
+      border: 1px solid #ff6b3544; border-bottom-color: #ff6b35;
+      border-radius: 50%; animation: spin 1.4s linear infinite reverse;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    #enter-btn {
+      margin-top: 10px; padding: 14px 40px;
+      background: linear-gradient(135deg, #00d4ff22, #0055ff22);
+      border: 1px solid #00d4ff; border-radius: 50px;
+      color: #00d4ff; font-size: 1rem; font-weight: 600; letter-spacing: .12em;
+      cursor: pointer; text-transform: uppercase;
+      transition: background .3s, box-shadow .3s, transform .2s;
+      box-shadow: 0 0 20px #00d4ff44;
+    }
+    #enter-btn:hover {
+      background: linear-gradient(135deg, #00d4ff44, #0055ff44);
+      box-shadow: 0 0 40px #00d4ff88; transform: scale(1.04);
+    }
+
+    /* ── HUD ── */
+    #hud {
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+      z-index: 100; display: none;
+      background: #00000099; border: 1px solid #00d4ff44;
+      border-radius: 30px; padding: 8px 22px;
+      color: #00d4ff; font-size: .85rem; letter-spacing: .1em;
+      backdrop-filter: blur(10px);
+    }
+    #hud.visible { display: block; }
+
+    /* ── Gaze cursor indicator ── */
+    #gaze-ring {
+      position: fixed; top: 50%; left: 50%; transform: translate(-50%,-50%);
+      width: 28px; height: 28px; border-radius: 50%;
+      border: 2px solid rgba(0,212,255,.6);
+      pointer-events: none; z-index: 200; display: none;
+    }
+    #gaze-ring.visible { display: block; }
+    #gaze-ring .fill {
+      position: absolute; inset: 2px; border-radius: 50%;
+      background: rgba(0,212,255,.1);
+      transform: scale(0); transition: transform var(--gaze-t,2s) linear;
+    }
+    #gaze-ring.loading .fill { transform: scale(1); }
+  </style>
+</head>
+<body>
+
+<!-- ══════════════════════════════════════
+     SPLASH SCREEN
+══════════════════════════════════════ -->
+<div id="splash">
+  <div class="orbit-ring"></div>
+  <div class="logo">Le Voyage de la Donnée</div>
+  <div class="subtitle">
+    Explorez le cycle complet de la statistique publique :<br>
+    de la collecte jusqu'à l'intelligence artificielle.
+  </div>
+  <div class="hcp-badge">Haut-Commissariat au Plan · Maroc · 2025</div>
+  <button id="enter-btn" onclick="enterExperience()">✦ Entrer dans l'expérience</button>
+</div>
+
+<!-- HUD station indicator -->
+<div id="hud" class="visible">Station active : <span id="station-name">—</span></div>
+
+<!-- Gaze ring -->
+<div id="gaze-ring"><div class="fill"></div></div>
+
+<!-- ══════════════════════════════════════
+     A-FRAME SCENE
+══════════════════════════════════════ -->
+<a-scene
+  id="main-scene"
+  webxr="requiredFeatures: local-floor; optionalFeatures: bounded-floor, hand-tracking"
+  renderer="antialias: false; colorManagement: true; physicallyCorrectLights: false; maxCanvasWidth: 1832; maxCanvasHeight: 1920"
+  vr-mode-ui="enabled: true"
+  loading-screen="dotsColor: #00d4ff; backgroundColor: #000011"
+  stats="false"
+>
+
+  <!-- ═══ ASSETS ═══ -->
+  <a-assets timeout="15000">
+    <a-mixin id="star-particle"
+      geometry="primitive: sphere; radius: 0.025; segmentsWidth: 4; segmentsHeight: 4"
+      material="color: #ffffff; emissive: #ffffff; emissiveIntensity: 1; shader: flat">
+    </a-mixin>
+  </a-assets>
+
+  <!-- ═══ CAMERA + CONTROLS ═══ -->
+  <a-entity id="rig" position="0 0 2">
+    <a-camera
+      id="cam"
+      look-controls="pointerLockEnabled: false"
+      wasd-controls="acceleration: 20; fly: false"
+      position="0 1.6 0"
+    >
+      <!-- Gaze cursor (réticule) -->
+      <a-entity
+        id="gaze-cursor"
+        cursor="fuse: true; fuseTimeout: 2000; rayOrigin: xrselect"
+        position="0 0 -1"
+        geometry="primitive: ring; radiusInner: 0.012; radiusOuter: 0.018"
+        material="color: #00d4ff; shader: flat; opacity: 0.85"
+        animation__scale-in="property: scale; from: 1 1 1; to: 0.8 0.8 0.8; dur: 150; startEvents: mouseenter"
+        animation__scale-out="property: scale; from: 0.8 0.8 0.8; to: 1 1 1; dur: 150; startEvents: mouseleave"
+      ></a-entity>
+    </a-camera>
+  </a-entity>
+
+  <!-- ═══ ÉCLAIRAGE ═══ -->
+  <a-light type="ambient" color="#112244" intensity="0.6"></a-light>
+  <a-light type="directional" position="10 20 5" color="#6699ff" intensity="0.4"></a-light>
+  <a-light type="directional" position="-10 15 -5" color="#3344aa" intensity="0.3"></a-light>
+
+  <!-- ═══ SKY / CIEL ═══ -->
+  <a-sky color="#000011"></a-sky>
+
+  <!-- Nébuleuse fond (dôme grande) -->
+  <a-sphere position="0 0 0" radius="180" material="color: #000022; side: back; shader: flat; opacity: 1" segments-width="16" segments-height="16"></a-sphere>
+
+  <!-- Sol holographique -->
+  <a-plane
+    rotation="-90 0 0" position="0 0 0"
+    width="120" height="120"
+    material="color: #001133; emissive: #001133; emissiveIntensity: 0.5; opacity: 0.85; transparent: true; side: double"
+    shadow="receive: true"
+  ></a-plane>
+
+  <!-- Grille au sol -->
+  <a-entity position="0 0.01 0">
+    <a-plane
+      rotation="-90 0 0" width="120" height="120"
+      material="color: #00d4ff; wireframe: true; opacity: 0.04; transparent: true"
+      segments-width="30" segments-height="30"
+    ></a-plane>
+  </a-entity>
+
+
+  <!-- ═══ ÉTOILES ═══ -->
+  <a-entity id="stars-layer1" position="0 0 0" star-field="count: 300; radius: 160; minSize: 0.03; maxSize: 0.08; color: #ffffff"></a-entity>
+  <a-entity id="stars-layer2" position="0 0 0" star-field="count: 200; radius: 130; minSize: 0.02; maxSize: 0.06; color: #aaccff"></a-entity>
+
+  <!-- Nébuleuses colorées -->
+  <a-sphere position="60 30 -80"  radius="35" material="color:#0044ff; opacity:0.04; transparent:true; shader:flat" segments-width="8" segments-height="8"></a-sphere>
+  <a-sphere position="-80 20 -60" radius="28" material="color:#ff0066; opacity:0.03; transparent:true; shader:flat" segments-width="8" segments-height="8"></a-sphere>
+  <a-sphere position="20 50 80"   radius="40" material="color:#4400ff; opacity:0.04; transparent:true; shader:flat" segments-width="8" segments-height="8"></a-sphere>
+
+  <!-- ═══ PORTAIL D'ENTRÉE ═══ -->
+  <a-entity position="0 0 0">
+    <!-- Arc torique doré -->
+    <a-torus position="0 2.2 0" radius="1.4" radius-tubular="0.06"
+      material="color:#ffd700; emissive:#ff9900; emissiveIntensity:0.8; metalness:0.9; roughness:0.1"
+      animation="property: rotation; to: 0 360 0; loop: true; dur: 12000; easing: linear">
+    </a-torus>
+    <!-- Lignes verticales portail -->
+    <a-box position="-1.4 1.1 0" width="0.08" height="2.2" depth="0.08"
+      material="color:#ffd700; emissive:#ff9900; emissiveIntensity:0.6; metalness:0.8">
+    </a-box>
+    <a-box position="1.4 1.1 0" width="0.08" height="2.2" depth="0.08"
+      material="color:#ffd700; emissive:#ff9900; emissiveIntensity:0.6; metalness:0.8">
+    </a-box>
+    <!-- Texte portail -->
+    <a-text value="VOYAGE DE LA DONNÉE" position="0 3.8 0" align="center"
+      color="#ffd700" width="6" font="dejavu"
+      animation="property: components.text.data.opacity; from: 0.6; to: 1; dur: 1500; loop: true; dir: alternate">
+    </a-text>
+    <!-- Halo portail au sol -->
+    <a-circle rotation="-90 0 0" position="0 0.05 0" radius="2"
+      material="color:#ffd700; opacity:0.12; transparent:true; shader:flat"
+      animation="property: material.opacity; from:0.06; to:0.2; dur:2000; loop:true; dir:alternate">
+    </a-circle>
+  </a-entity>
+
+  <!-- ══════════════════════════════════════
+       STATION 1 — COLLECTE
+       Position: 0 0 -10
+  ══════════════════════════════════════ -->
+  <a-entity id="station-1" class="station" position="0 0 -10">
+
+    <!-- Pilier de lumière -->
+    <a-cylinder position="0 8 0" radius="0.08" height="16"
+      material="color:#0088ff; emissive:#0088ff; emissiveIntensity:0.9; opacity:0.35; transparent:true; shader:flat">
+    </a-cylinder>
+    <!-- Halo sol -->
+    <a-circle rotation="-90 0 0" position="0 0.05 0" radius="3.5"
+      material="color:#0088ff; opacity:0.1; transparent:true; shader:flat"
+      animation="property: material.opacity; from:0.06; to:0.18; dur:2200; loop:true; dir:alternate">
+    </a-circle>
+
+    <!-- Hologramme : Carte du Maroc (représentation simplifiée) -->
+    <a-entity position="0 2.2 0"
+      animation="property: rotation; to: 0 360 0; loop: true; dur: 16000; easing: linear">
+      <!-- Corps principal carte -->
+      <a-box width="2.2" height="0.05" depth="1.6"
+        material="color:#0066ff; emissive:#0044cc; emissiveIntensity:0.7; opacity:0.6; transparent:true; wireframe:false">
+      </a-box>
+      <!-- Contour carte -->
+      <a-box width="2.25" height="0.08" depth="1.65"
+        material="color:#44aaff; emissive:#44aaff; emissiveIntensity:1; opacity:0.4; transparent:true; wireframe:true">
+      </a-box>
+      <!-- Points villes -->
+      <a-sphere position="0 0.15 0"      radius="0.12" material="color:#ffffff; emissive:#ffffff; emissiveIntensity:1; shader:flat"></a-sphere>
+      <a-sphere position="0.4 0.15 -0.2" radius="0.08" material="color:#00d4ff; emissive:#00d4ff; emissiveIntensity:1; shader:flat"></a-sphere>
+      <a-sphere position="-0.5 0.15 0.3" radius="0.08" material="color:#00d4ff; emissive:#00d4ff; emissiveIntensity:1; shader:flat"></a-sphere>
+      <a-sphere position="0.7 0.15 0.4"  radius="0.07" material="color:#00d4ff; emissive:#00d4ff; emissiveIntensity:1; shader:flat"></a-sphere>
+      <a-sphere position="-0.3 0.15 -0.5" radius="0.07" material="color:#00d4ff; emissive:#00d4ff; emissiveIntensity:1; shader:flat"></a-sphere>
+      <!-- Lignes de données montantes -->
+      <a-cylinder position="0 0.5 0"      radius="0.01" height="1" material="color:#00d4ff; emissive:#00d4ff; emissiveIntensity:1; opacity:0.7; transparent:true; shader:flat"></a-cylinder>
+      <a-cylinder position="0.4 0.4 -0.2" radius="0.008" height="0.8" material="color:#00d4ff; emissive:#00d4ff; emissiveIntensity:1; opacity:0.6; transparent:true; shader:flat"></a-cylinder>
+      <a-cylinder position="-0.5 0.35 0.3" radius="0.008" height="0.7" material="color:#00d4ff; emissive:#00d4ff; emissiveIntensity:1; opacity:0.6; transparent:true; shader:flat"></a-cylinder>
+    </a-entity>
+
+    <!-- Label flottant -->
+    <a-entity position="0 4.2 0"
+      animation="property: position; to: 0 4.6 0; dur: 2000; loop: true; dir: alternate; easing: easeInOutSine">
+      <a-text value="01 · COLLECTE" align="center" color="#00aaff"
+        width="4" font="dejavu" material="shader:flat">
+      </a-text>
+    </a-entity>
+
+    <!-- Panneau INFO principal -->
+    <a-entity id="panel-1" class="info-panel gaze-target" position="2.4 1.8 0" rotation="0 -30 0">
+      <a-plane width="2.2" height="1.4"
+        material="color:#001133; emissive:#002266; emissiveIntensity:0.3; opacity:0.92; transparent:true"
+        shadow="cast:false">
+      </a-plane>
+      <a-plane width="2.24" height="1.44"
+        material="color:#0088ff; wireframe:true; opacity:0.5; transparent:true">
+      </a-plane>
+      <a-text value="COLLECTE&#10;&#10;Enquêtes ménages&#10;Recensements&#10;Données administratives&#10;IOT & capteurs" position="-0.9 0.45 0.01"
+        color="#aaddff" width="3.2" font="dejavu" line-height="45" wrap-count="28">
+      </a-text>
+      <a-text value="[regardez ici 2s]" position="0 -0.55 0.01" align="center" color="#0066aa" width="2.5" font="dejavu"></a-text>
+    </a-entity>
+
+    <!-- Panneau DÉTAILLÉ (caché par défaut) -->
+    <a-entity id="detail-1" class="detail-panel" position="2.4 1.8 0.5" rotation="0 -30 0"
+      visible="false" scale="0.5 0.5 0.5">
+      <a-plane width="3" height="2.4"
+        material="color:#000d22; emissive:#001133; emissiveIntensity:0.4; opacity:0.97; transparent:true">
+      </a-plane>
+      <a-plane width="3.04" height="2.44"
+        material="color:#00ccff; wireframe:true; opacity:0.6; transparent:true">
+      </a-plane>
+      <a-text value="COLLECTE — Détails&#10;&#10;• RGPH 2024 : 17 000 agents&#10;• Enquête ENCDM annuelle&#10;• 74 indicateurs ODD suivis&#10;• IDMAJ : plateforme e-collect&#10;• 12 directions régionales&#10;• Partenariat ONDH / HCEFLCD" position="-1.3 0.9 0.01"
+        color="#cceeFF" width="3.8" font="dejavu" line-height="50" wrap-count="32">
+      </a-text>
+    </a-entity>
+
+  </a-entity>
+
+
+  <!-- ══════════════════════════════════════
+       STATION 2 — TRAITEMENT
+       Position: 10 0 -18
+  ══════════════════════════════════════ -->
+  <a-entity id="station-2" class="station" position="10 0 -18">
+
+    <a-cylinder position="0 8 0" radius="0.08" height="16"
+      material="color:#ff8800; emissive:#ff8800; emissiveIntensity:0.9; opacity:0.35; transparent:true; shader:flat">
+    </a-cylinder>
+    <a-circle rotation="-90 0 0" position="0 0.05 0" radius="3.5"
+      material="color:#ff8800; opacity:0.1; transparent:true; shader:flat"
+      animation="property: material.opacity; from:0.06; to:0.18; dur:1900; loop:true; dir:alternate">
+    </a-circle>
+
+    <!-- Hologramme : Engrenages GSBPM -->
+    <a-entity position="0 2.2 0">
+      <!-- Grand engrenage central -->
+      <a-entity
+        animation="property: rotation; to: 0 0 360; loop: true; dur: 8000; easing: linear">
+        <a-torus position="0 0 0" radius="0.7" radius-tubular="0.12"
+          material="color:#ff9900; emissive:#ff6600; emissiveIntensity:0.8; metalness:0.7; roughness:0.3">
+        </a-torus>
+        <a-box position="0.7 0 0"  width="0.18" height="0.32" depth="0.18" material="color:#ff9900; emissive:#ff6600; emissiveIntensity:0.8"></a-box>
+        <a-box position="-0.7 0 0" width="0.18" height="0.32" depth="0.18" material="color:#ff9900; emissive:#ff6600; emissiveIntensity:0.8"></a-box>
+        <a-box position="0 0.7 0"  width="0.32" height="0.18" depth="0.18" material="color:#ff9900; emissive:#ff6600; emissiveIntensity:0.8"></a-box>
+        <a-box position="0 -0.7 0" width="0.32" height="0.18" depth="0.18" material="color:#ff9900; emissive:#ff6600; emissiveIntensity:0.8"></a-box>
+      </a-entity>
+      <!-- Petit engrenage gauche (sens inverse) -->
+      <a-entity position="-1.2 0.5 0"
+        animation="property: rotation; to: 0 0 -360; loop: true; dur: 5000; easing: linear">
+        <a-torus radius="0.42" radius-tubular="0.08"
+          material="color:#ffaa00; emissive:#ff7700; emissiveIntensity:0.8; metalness:0.7; roughness:0.3">
+        </a-torus>
+        <a-box position="0.42 0 0"  width="0.12" height="0.22" depth="0.12" material="color:#ffaa00; emissive:#ff7700; emissiveIntensity:0.8"></a-box>
+        <a-box position="-0.42 0 0" width="0.12" height="0.22" depth="0.12" material="color:#ffaa00; emissive:#ff7700; emissiveIntensity:0.8"></a-box>
+        <a-box position="0 0.42 0"  width="0.22" height="0.12" depth="0.12" material="color:#ffaa00; emissive:#ff7700; emissiveIntensity:0.8"></a-box>
+        <a-box position="0 -0.42 0" width="0.22" height="0.12" depth="0.12" material="color:#ffaa00; emissive:#ff7700; emissiveIntensity:0.8"></a-box>
+      </a-entity>
+      <!-- Petit engrenage droite -->
+      <a-entity position="1.2 0.5 0"
+        animation="property: rotation; to: 0 0 -360; loop: true; dur: 6000; easing: linear">
+        <a-torus radius="0.35" radius-tubular="0.07"
+          material="color:#ffcc00; emissive:#ff9900; emissiveIntensity:0.8; metalness:0.7; roughness:0.3">
+        </a-torus>
+        <a-box position="0.35 0 0"  width="0.10" height="0.20" depth="0.10" material="color:#ffcc00; emissive:#ff9900; emissiveIntensity:0.8"></a-box>
+        <a-box position="-0.35 0 0" width="0.10" height="0.20" depth="0.10" material="color:#ffcc00; emissive:#ff9900; emissiveIntensity:0.8"></a-box>
+        <a-box position="0 0.35 0"  width="0.20" height="0.10" depth="0.10" material="color:#ffcc00; emissive:#ff9900; emissiveIntensity:0.8"></a-box>
+        <a-box position="0 -0.35 0" width="0.20" height="0.10" depth="0.10" material="color:#ffcc00; emissive:#ff9900; emissiveIntensity:0.8"></a-box>
+      </a-entity>
+      <!-- Texte GSBPM flottant -->
+      <a-text value="GSBPM v5.1" position="0 -1.4 0" align="center" color="#ff9900" width="3" font="dejavu"></a-text>
+    </a-entity>
+
+    <a-entity position="0 4.2 0"
+      animation="property: position; to: 0 4.6 0; dur: 2200; loop: true; dir: alternate; easing: easeInOutSine">
+      <a-text value="02 · TRAITEMENT" align="center" color="#ff9900" width="4" font="dejavu"></a-text>
+    </a-entity>
+
+    <a-entity id="panel-2" class="info-panel gaze-target" position="2.6 1.8 0" rotation="0 -30 0">
+      <a-plane width="2.2" height="1.4"
+        material="color:#110800; emissive:#221100; emissiveIntensity:0.3; opacity:0.92; transparent:true">
+      </a-plane>
+      <a-plane width="2.24" height="1.44"
+        material="color:#ff8800; wireframe:true; opacity:0.5; transparent:true">
+      </a-plane>
+      <a-text value="TRAITEMENT&#10;&#10;GSBPM v5.1&#10;Contrôle qualité&#10;Imputation & pondération&#10;Validation statistique" position="-0.9 0.45 0.01"
+        color="#ffddaa" width="3.2" font="dejavu" line-height="45" wrap-count="28">
+      </a-text>
+      <a-text value="[regardez ici 2s]" position="0 -0.55 0.01" align="center" color="#995500" width="2.5" font="dejavu"></a-text>
+    </a-entity>
+
+    <a-entity id="detail-2" class="detail-panel" position="2.6 1.8 0.5" rotation="0 -30 0"
+      visible="false" scale="0.5 0.5 0.5">
+      <a-plane width="3" height="2.4"
+        material="color:#110800; emissive:#221100; emissiveIntensity:0.4; opacity:0.97; transparent:true">
+      </a-plane>
+      <a-plane width="3.04" height="2.44"
+        material="color:#ffaa00; wireframe:true; opacity:0.6; transparent:true">
+      </a-plane>
+      <a-text value="TRAITEMENT — Détails&#10;&#10;• 8 phases GSBPM couvertes&#10;• SAS / R / Python utilisés&#10;• Taux imputation < 3%&#10;• Double saisie CAPI/CATI&#10;• Validation par domaine&#10;• Archives SAS depuis 1995" position="-1.3 0.9 0.01"
+        color="#ffeecc" width="3.8" font="dejavu" line-height="50" wrap-count="32">
+      </a-text>
+    </a-entity>
+  </a-entity>
+
+  <!-- ══════════════════════════════════════
+       STATION 3 — ANONYMISATION
+       Position: 10 0 -30
+  ══════════════════════════════════════ -->
+  <a-entity id="station-3" class="station" position="10 0 -30">
+
+    <a-cylinder position="0 8 0" radius="0.08" height="16"
+      material="color:#aa00ff; emissive:#aa00ff; emissiveIntensity:0.9; opacity:0.35; transparent:true; shader:flat">
+    </a-cylinder>
+    <a-circle rotation="-90 0 0" position="0 0.05 0" radius="3.5"
+      material="color:#aa00ff; opacity:0.1; transparent:true; shader:flat"
+      animation="property: material.opacity; from:0.06; to:0.18; dur:2500; loop:true; dir:alternate">
+    </a-circle>
+
+    <!-- Hologramme : Bouclier + cadenas -->
+    <a-entity position="0 2.2 0">
+      <!-- Bouclier principal -->
+      <a-entity animation="property: rotation; to: 0 360 0; loop: true; dur: 14000; easing: linear">
+        <!-- Corps bouclier (hexagone approché) -->
+        <a-cylinder radius="0.9" height="0.12" segments-radial="6"
+          material="color:#8800cc; emissive:#6600aa; emissiveIntensity:0.8; opacity:0.8; transparent:true; metalness:0.6">
+        </a-cylinder>
+        <!-- Bordure bouclier -->
+        <a-torus radius="0.92" radius-tubular="0.04"
+          material="color:#cc44ff; emissive:#aa00ff; emissiveIntensity:1; metalness:0.5">
+        </a-torus>
+        <!-- Symbole cadenas -->
+        <a-box position="0 0.15 0" width="0.28" height="0.32" depth="0.12"
+          material="color:#ffffff; emissive:#ccaaff; emissiveIntensity:0.5; metalness:0.8">
+        </a-box>
+        <a-torus position="0 0.42 0" radius="0.18" radius-tubular="0.05" rotation="90 0 0"
+          material="color:#ffffff; emissive:#ccaaff; emissiveIntensity:0.5; metalness:0.8">
+        </a-torus>
+      </a-entity>
+      <!-- Anneaux de protection rotatifs -->
+      <a-entity animation="property: rotation; to: 360 0 0; loop: true; dur: 7000; easing: linear">
+        <a-torus radius="1.4" radius-tubular="0.02"
+          material="color:#cc00ff; emissive:#aa00ff; emissiveIntensity:0.8; opacity:0.6; transparent:true">
+        </a-torus>
+      </a-entity>
+      <a-entity animation="property: rotation; to: 0 0 360; loop: true; dur: 9000; easing: linear">
+        <a-torus radius="1.7" radius-tubular="0.02"
+          material="color:#9900cc; emissive:#7700aa; emissiveIntensity:0.8; opacity:0.4; transparent:true">
+        </a-torus>
+      </a-entity>
+    </a-entity>
+
+    <a-entity position="0 4.2 0"
+      animation="property: position; to: 0 4.6 0; dur: 1800; loop: true; dir: alternate; easing: easeInOutSine">
+      <a-text value="03 · ANONYMISATION" align="center" color="#cc44ff" width="4.5" font="dejavu"></a-text>
+    </a-entity>
+
+    <a-entity id="panel-3" class="info-panel gaze-target" position="2.6 1.8 0" rotation="0 -30 0">
+      <a-plane width="2.2" height="1.4"
+        material="color:#0d0022; emissive:#1a0033; emissiveIntensity:0.3; opacity:0.92; transparent:true">
+      </a-plane>
+      <a-plane width="2.24" height="1.44"
+        material="color:#aa00ff; wireframe:true; opacity:0.5; transparent:true">
+      </a-plane>
+      <a-text value="ANONYMISATION&#10;&#10;Loi 09-08 / 05-20&#10;k-anonymat (k≥5)&#10;l-diversité&#10;Pseudonymisation" position="-0.9 0.45 0.01"
+        color="#ddaaff" width="3.2" font="dejavu" line-height="45" wrap-count="28">
+      </a-text>
+      <a-text value="[regardez ici 2s]" position="0 -0.55 0.01" align="center" color="#660099" width="2.5" font="dejavu"></a-text>
+    </a-entity>
+
+    <a-entity id="detail-3" class="detail-panel" position="2.6 1.8 0.5" rotation="0 -30 0"
+      visible="false" scale="0.5 0.5 0.5">
+      <a-plane width="3" height="2.4"
+        material="color:#0d0022; emissive:#1a0033; emissiveIntensity:0.4; opacity:0.97; transparent:true">
+      </a-plane>
+      <a-plane width="3.04" height="2.44"
+        material="color:#cc00ff; wireframe:true; opacity:0.6; transparent:true">
+      </a-plane>
+      <a-text value="ANONYMISATION — Détails&#10;&#10;• Loi 09-08 : données perso.&#10;• Loi 05-20 : cybersécurité&#10;• k-anonymat obligatoire&#10;• Agrégation géographique&#10;• DPO désigné au HCP&#10;• Audit annuel CNDP" position="-1.3 0.9 0.01"
+        color="#eeddff" width="3.8" font="dejavu" line-height="50" wrap-count="32">
+      </a-text>
+    </a-entity>
+  </a-entity>
+
+
+  <!-- ══════════════════════════════════════
+       STATION 4 — DIFFUSION OPEN DATA
+       Position: 0 0 -36
+  ══════════════════════════════════════ -->
+  <a-entity id="station-4" class="station" position="0 0 -36">
+
+    <a-cylinder position="0 8 0" radius="0.08" height="16"
+      material="color:#00cc44; emissive:#00cc44; emissiveIntensity:0.9; opacity:0.35; transparent:true; shader:flat">
+    </a-cylinder>
+    <a-circle rotation="-90 0 0" position="0 0.05 0" radius="3.5"
+      material="color:#00cc44; opacity:0.1; transparent:true; shader:flat"
+      animation="property: material.opacity; from:0.06; to:0.18; dur:2100; loop:true; dir:alternate">
+    </a-circle>
+
+    <!-- Hologramme : Globe avec orbites -->
+    <a-entity position="0 2.2 0">
+      <!-- Globe -->
+      <a-sphere radius="0.85"
+        material="color:#003322; emissive:#004422; emissiveIntensity:0.5; wireframe:false; opacity:0.85; transparent:true">
+      </a-sphere>
+      <a-sphere radius="0.87"
+        material="color:#00ff66; wireframe:true; opacity:0.25; transparent:true; shader:flat">
+      </a-sphere>
+      <!-- Orbite 1 -->
+      <a-entity animation="property: rotation; to: 0 360 0; loop: true; dur: 6000; easing: linear">
+        <a-torus radius="1.4" radius-tubular="0.015"
+          material="color:#00cc44; emissive:#00aa33; emissiveIntensity:0.8; opacity:0.6; transparent:true">
+        </a-torus>
+        <a-sphere position="1.4 0 0" radius="0.1"
+          material="color:#ffffff; emissive:#00ff88; emissiveIntensity:1; shader:flat">
+        </a-sphere>
+      </a-entity>
+      <!-- Orbite 2 (inclinée) -->
+      <a-entity rotation="60 0 0" animation="property: rotation; to: 60 360 0; loop: true; dur: 9000; easing: linear">
+        <a-torus radius="1.7" radius-tubular="0.012"
+          material="color:#44ff88; emissive:#22cc55; emissiveIntensity:0.7; opacity:0.5; transparent:true">
+        </a-torus>
+        <a-sphere position="1.7 0 0" radius="0.09"
+          material="color:#aaffcc; emissive:#44ff88; emissiveIntensity:1; shader:flat">
+        </a-sphere>
+      </a-entity>
+      <!-- Orbite 3 -->
+      <a-entity rotation="-45 30 0" animation="property: rotation; to: -45 30 360; loop: true; dur: 12000; easing: linear">
+        <a-torus radius="2" radius-tubular="0.010"
+          material="color:#00ff44; emissive:#009922; emissiveIntensity:0.6; opacity:0.4; transparent:true">
+        </a-torus>
+        <a-sphere position="2 0 0" radius="0.08"
+          material="color:#ccffdd; emissive:#00ff44; emissiveIntensity:1; shader:flat">
+        </a-sphere>
+      </a-entity>
+      <!-- Labels PUF/SUF -->
+      <a-text value="PUF" position="1.5 0.5 0" color="#00ff88" width="2" font="dejavu" align="center"></a-text>
+      <a-text value="SUF" position="-1.5 0 0.5" color="#44ffaa" width="2" font="dejavu" align="center"></a-text>
+    </a-entity>
+
+    <a-entity position="0 4.2 0"
+      animation="property: position; to: 0 4.6 0; dur: 2400; loop: true; dir: alternate; easing: easeInOutSine">
+      <a-text value="04 · DIFFUSION OPEN DATA" align="center" color="#00cc44" width="5" font="dejavu"></a-text>
+    </a-entity>
+
+    <a-entity id="panel-4" class="info-panel gaze-target" position="2.6 1.8 0" rotation="0 -30 0">
+      <a-plane width="2.2" height="1.4"
+        material="color:#001108; emissive:#002211; emissiveIntensity:0.3; opacity:0.92; transparent:true">
+      </a-plane>
+      <a-plane width="2.24" height="1.44"
+        material="color:#00cc44; wireframe:true; opacity:0.5; transparent:true">
+      </a-plane>
+      <a-text value="DIFFUSION&#10;&#10;Portail HCP Open Data&#10;Accès PUF / SUF / Secure&#10;API REST publique&#10;Licence Etalab 2.0" position="-0.9 0.45 0.01"
+        color="#aaffcc" width="3.2" font="dejavu" line-height="45" wrap-count="28">
+      </a-text>
+      <a-text value="[regardez ici 2s]" position="0 -0.55 0.01" align="center" color="#005522" width="2.5" font="dejavu"></a-text>
+    </a-entity>
+
+    <a-entity id="detail-4" class="detail-panel" position="2.6 1.8 0.5" rotation="0 -30 0"
+      visible="false" scale="0.5 0.5 0.5">
+      <a-plane width="3" height="2.4"
+        material="color:#001108; emissive:#002211; emissiveIntensity:0.4; opacity:0.97; transparent:true">
+      </a-plane>
+      <a-plane width="3.04" height="2.44"
+        material="color:#00ff66; wireframe:true; opacity:0.6; transparent:true">
+      </a-plane>
+      <a-text value="DIFFUSION — Détails&#10;&#10;• hcp.ma/open-data : 800 DS&#10;• PUF : accès libre grand public&#10;• SUF : chercheurs accrédités&#10;• Secure : données sensibles&#10;• SDMX / JSON-LD / CSV&#10;• 2,4M téléchargements/an" position="-1.3 0.9 0.01"
+        color="#ccffdd" width="3.8" font="dejavu" line-height="50" wrap-count="32">
+      </a-text>
+    </a-entity>
+  </a-entity>
+
+  <!-- ══════════════════════════════════════
+       STATION 5 — IA & RÉUTILISATION
+       Position: -10 0 -26
+  ══════════════════════════════════════ -->
+  <a-entity id="station-5" class="station" position="-10 0 -26">
+
+    <a-cylinder position="0 8 0" radius="0.08" height="16"
+      material="color:#00eeff; emissive:#00eeff; emissiveIntensity:0.9; opacity:0.35; transparent:true; shader:flat">
+    </a-cylinder>
+    <a-circle rotation="-90 0 0" position="0 0.05 0" radius="3.5"
+      material="color:#00eeff; opacity:0.1; transparent:true; shader:flat"
+      animation="property: material.opacity; from:0.06; to:0.2; dur:1600; loop:true; dir:alternate">
+    </a-circle>
+
+    <!-- Hologramme : Réseau neuronal 3D -->
+    <a-entity id="neural-net" position="0 2.2 0"
+      animation="property: rotation; to: 0 360 0; loop: true; dur: 20000; easing: linear">
+      <!-- Couche entrée (3 neurones) -->
+      <a-sphere position="-1.2  0.6 0" radius="0.14" material="color:#00eeff; emissive:#00eeff; emissiveIntensity:1; shader:flat"></a-sphere>
+      <a-sphere position="-1.2  0   0" radius="0.14" material="color:#00eeff; emissive:#00eeff; emissiveIntensity:1; shader:flat"></a-sphere>
+      <a-sphere position="-1.2 -0.6 0" radius="0.14" material="color:#00eeff; emissive:#00eeff; emissiveIntensity:1; shader:flat"></a-sphere>
+      <!-- Couche cachée (4 neurones) -->
+      <a-sphere position="0  0.9 0" radius="0.14" material="color:#0088ff; emissive:#0088ff; emissiveIntensity:1; shader:flat"></a-sphere>
+      <a-sphere position="0  0.3 0" radius="0.14" material="color:#0088ff; emissive:#0088ff; emissiveIntensity:1; shader:flat"></a-sphere>
+      <a-sphere position="0 -0.3 0" radius="0.14" material="color:#0088ff; emissive:#0088ff; emissiveIntensity:1; shader:flat"></a-sphere>
+      <a-sphere position="0 -0.9 0" radius="0.14" material="color:#0088ff; emissive:#0088ff; emissiveIntensity:1; shader:flat"></a-sphere>
+      <!-- Couche sortie (2 neurones) -->
+      <a-sphere position="1.2  0.4 0" radius="0.14" material="color:#ffffff; emissive:#aaeeff; emissiveIntensity:1; shader:flat"></a-sphere>
+      <a-sphere position="1.2 -0.4 0" radius="0.14" material="color:#ffffff; emissive:#aaeeff; emissiveIntensity:1; shader:flat"></a-sphere>
+      <!-- Connexions (lignes entre neurones) -->
+      <!-- Input->Hidden -->
+      <a-cylinder radius="0.008" height="1.35" position="-0.6  0.75 0" rotation="0 0 22"  material="color:#00ccff; emissive:#00ccff; emissiveIntensity:0.6; opacity:0.4; transparent:true; shader:flat"></a-cylinder>
+      <a-cylinder radius="0.008" height="1.25" position="-0.6  0.15 0" rotation="0 0  8"  material="color:#00ccff; emissive:#00ccff; emissiveIntensity:0.6; opacity:0.4; transparent:true; shader:flat"></a-cylinder>
+      <a-cylinder radius="0.008" height="1.25" position="-0.6 -0.15 0" rotation="0 0 -8"  material="color:#00ccff; emissive:#00ccff; emissiveIntensity:0.6; opacity:0.4; transparent:true; shader:flat"></a-cylinder>
+      <a-cylinder radius="0.008" height="1.35" position="-0.6 -0.75 0" rotation="0 0 -22" material="color:#00ccff; emissive:#00ccff; emissiveIntensity:0.6; opacity:0.4; transparent:true; shader:flat"></a-cylinder>
+      <!-- Hidden->Output -->
+      <a-cylinder radius="0.008" height="1.3" position="0.6  0.65 0" rotation="0 0 30"  material="color:#4488ff; emissive:#4488ff; emissiveIntensity:0.6; opacity:0.4; transparent:true; shader:flat"></a-cylinder>
+      <a-cylinder radius="0.008" height="1.2" position="0.6  0.0  0" rotation="0 0  8"  material="color:#4488ff; emissive:#4488ff; emissiveIntensity:0.6; opacity:0.4; transparent:true; shader:flat"></a-cylinder>
+      <a-cylinder radius="0.008" height="1.3" position="0.6 -0.65 0" rotation="0 0 -30" material="color:#4488ff; emissive:#4488ff; emissiveIntensity:0.6; opacity:0.4; transparent:true; shader:flat"></a-cylinder>
+    </a-entity>
+
+    <a-entity position="0 4.2 0"
+      animation="property: position; to: 0 4.6 0; dur: 1700; loop: true; dir: alternate; easing: easeInOutSine">
+      <a-text value="05 · IA & RÉUTILISATION" align="center" color="#00eeff" width="5" font="dejavu"></a-text>
+    </a-entity>
+
+    <a-entity id="panel-5" class="info-panel gaze-target" position="2.6 1.8 0" rotation="0 -30 0">
+      <a-plane width="2.2" height="1.4"
+        material="color:#001122; emissive:#002233; emissiveIntensity:0.3; opacity:0.92; transparent:true">
+      </a-plane>
+      <a-plane width="2.24" height="1.44"
+        material="color:#00eeff; wireframe:true; opacity:0.5; transparent:true">
+      </a-plane>
+      <a-text value="IA & RÉUTILISATION&#10;&#10;Agents IA souverains&#10;LLM open-source&#10;Transition numérique HCP&#10;Souveraineté des données" position="-0.9 0.45 0.01"
+        color="#aaeeff" width="3.2" font="dejavu" line-height="45" wrap-count="28">
+      </a-text>
+      <a-text value="[regardez ici 2s]" position="0 -0.55 0.01" align="center" color="#005566" width="2.5" font="dejavu"></a-text>
+    </a-entity>
+
+    <a-entity id="detail-5" class="detail-panel" position="2.6 1.8 0.5" rotation="0 -30 0"
+      visible="false" scale="0.5 0.5 0.5">
+      <a-plane width="3" height="2.4"
+        material="color:#001122; emissive:#002233; emissiveIntensity:0.4; opacity:0.97; transparent:true">
+      </a-plane>
+      <a-plane width="3.04" height="2.44"
+        material="color:#00ffee; wireframe:true; opacity:0.6; transparent:true">
+      </a-plane>
+      <a-text value="IA & RÉUTILISATION — Détails&#10;&#10;• Prévisions PIB & inflation&#10;• Détection anomalies admin.&#10;• LLaMA 3 sur infra HCP&#10;• Rapport IA souveraine 2024&#10;• Partenariat UM6P / INPT&#10;• API HCP-AI (bêta 2025)" position="-1.3 0.9 0.01"
+        color="#cceeff" width="3.8" font="dejavu" line-height="50" wrap-count="32">
+      </a-text>
+    </a-entity>
+  </a-entity>
+
+
+  <!-- ══════════════════════════════════════
+       FLÈCHES DE NAVIGATION AU SOL
+  ══════════════════════════════════════ -->
+
+  <!-- Chemin 0→1 : portail → station 1 (0,0,0 → 0,0,-10) -->
+  <a-entity class="nav-arrow-group" position="0 0.12 -4"  rotation="0 180 0"> <a-entity nav-arrow></a-entity> </a-entity>
+  <a-entity class="nav-arrow-group" position="0 0.12 -7"  rotation="0 180 0"> <a-entity nav-arrow></a-entity> </a-entity>
+
+  <!-- Chemin 1→2 : station 1 → station 2 (0,0,-10 → 10,0,-18) -->
+  <a-entity class="nav-arrow-group" position="3  0.12 -12" rotation="0 -128 0"> <a-entity nav-arrow></a-entity> </a-entity>
+  <a-entity class="nav-arrow-group" position="6  0.12 -14" rotation="0 -128 0"> <a-entity nav-arrow></a-entity> </a-entity>
+  <a-entity class="nav-arrow-group" position="8.5 0.12 -16" rotation="0 -128 0"> <a-entity nav-arrow></a-entity> </a-entity>
+
+  <!-- Chemin 2→3 : station 2 → station 3 (10,0,-18 → 10,0,-30) -->
+  <a-entity class="nav-arrow-group" position="10 0.12 -21" rotation="0 180 0"> <a-entity nav-arrow></a-entity> </a-entity>
+  <a-entity class="nav-arrow-group" position="10 0.12 -25" rotation="0 180 0"> <a-entity nav-arrow></a-entity> </a-entity>
+  <a-entity class="nav-arrow-group" position="10 0.12 -28" rotation="0 180 0"> <a-entity nav-arrow></a-entity> </a-entity>
+
+  <!-- Chemin 3→4 : station 3 → station 4 (10,0,-30 → 0,0,-36) -->
+  <a-entity class="nav-arrow-group" position="7  0.12 -32" rotation="0 -210 0"> <a-entity nav-arrow></a-entity> </a-entity>
+  <a-entity class="nav-arrow-group" position="3.5 0.12 -34" rotation="0 -210 0"> <a-entity nav-arrow></a-entity> </a-entity>
+
+  <!-- Chemin 4→5 : station 4 → station 5 (0,0,-36 → -10,0,-26) -->
+  <a-entity class="nav-arrow-group" position="-3.5 0.12 -34" rotation="0 -330 0"> <a-entity nav-arrow></a-entity> </a-entity>
+  <a-entity class="nav-arrow-group" position="-7   0.12 -32" rotation="0 -330 0"> <a-entity nav-arrow></a-entity> </a-entity>
+  <a-entity class="nav-arrow-group" position="-9   0.12 -29" rotation="0 -330 0"> <a-entity nav-arrow></a-entity> </a-entity>
+
+  <!-- Panneau "Station suivante" flottant -->
+  <a-entity id="next-station-sign" position="0 2.2 -6" rotation="0 0 0" visible="true">
+    <a-plane width="2" height="0.5"
+      material="color:#000022; emissive:#001144; emissiveIntensity:0.3; opacity:0.85; transparent:true">
+    </a-plane>
+    <a-text id="next-sign-text" value="→  COLLECTE" position="0 0 0.02" align="center"
+      color="#00d4ff" width="3.5" font="dejavu">
+    </a-text>
+  </a-entity>
+
+  <!-- ══════════════════════════════════════
+       CHEMINS LUMINEUX (tubes entre stations)
+  ══════════════════════════════════════ -->
+  <!-- Portail → S1 -->
+  <a-cylinder position="0 0.06 -5" rotation="90 0 0" radius="0.025" height="10"
+    material="color:#0088ff; emissive:#0088ff; emissiveIntensity:0.8; opacity:0.25; transparent:true; shader:flat">
+  </a-cylinder>
+  <!-- S1 → S2 -->
+  <a-cylinder position="5 0.06 -14" rotation="90 36 0" radius="0.025" height="12.8"
+    material="color:#ff8800; emissive:#ff8800; emissiveIntensity:0.8; opacity:0.25; transparent:true; shader:flat">
+  </a-cylinder>
+  <!-- S2 → S3 -->
+  <a-cylinder position="10 0.06 -24" rotation="90 0 0" radius="0.025" height="12"
+    material="color:#aa00ff; emissive:#aa00ff; emissiveIntensity:0.8; opacity:0.25; transparent:true; shader:flat">
+  </a-cylinder>
+  <!-- S3 → S4 -->
+  <a-cylinder position="5 0.06 -33" rotation="90 -36 0" radius="0.025" height="11.7"
+    material="color:#00cc44; emissive:#00cc44; emissiveIntensity:0.8; opacity:0.25; transparent:true; shader:flat">
+  </a-cylinder>
+  <!-- S4 → S5 -->
+  <a-cylinder position="-5 0.06 -31" rotation="90 36 0" radius="0.025" height="12.8"
+    material="color:#00eeff; emissive:#00eeff; emissiveIntensity:0.8; opacity:0.25; transparent:true; shader:flat">
+  </a-cylinder>
+
+
+  <!-- ══════════════════════════════════════
+       PARTICULES — FLUX DE DONNÉES
+  ══════════════════════════════════════ -->
+  <!-- Particules ambiantes globales -->
+  <a-entity id="ambient-particles" ambient-particles></a-entity>
+
+  <!-- Flux de données entre chaque paire de stations -->
+  <a-entity data-flow="from: 0 1 -1; to: 0 1 -9; color: #0088ff; count: 12; speed: 4"></a-entity>
+  <a-entity data-flow="from: 1 1 -11; to: 9 1 -17; color: #ff8800; count: 12; speed: 4"></a-entity>
+  <a-entity data-flow="from: 10 1 -19; to: 10 1 -29; color: #aa00ff; count: 12; speed: 4"></a-entity>
+  <a-entity data-flow="from: 9 1 -31; to: 1 1 -35; color: #00cc44; count: 12; speed: 4"></a-entity>
+  <a-entity data-flow="from: -1 1 -35; to: -9 1 -27; color: #00eeff; count: 12; speed: 4"></a-entity>
+
+</a-scene>
+
+<!-- ══════════════════════════════════════
+     JAVASCRIPT — Composants A-Frame & logique
+══════════════════════════════════════ -->
+<script>
+'use strict';
+
+/* ─────────────────────────────────────
+   1. AUDIO (Web Audio API)
+───────────────────────────────────── */
+const AudioMgr = (() => {
+  let ctx, masterGain, droneOsc1, droneOsc2, droneGain;
+  let initialized = false;
+
+  function initAudio() {
+    if (initialized) return;
+    initialized = true;
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    masterGain = ctx.createGain();
+    masterGain.gain.setValueAtTime(0, ctx.currentTime);
+    masterGain.connect(ctx.destination);
+
+    // Drone ambiant : deux oscillateurs légèrement désaccordés
+    droneGain = ctx.createGain();
+    droneGain.gain.value = 0.05;
+    droneGain.connect(masterGain);
+
+    droneOsc1 = ctx.createOscillator();
+    droneOsc1.type = 'sine';
+    droneOsc1.frequency.value = 55; // A1
+    const lfo1 = ctx.createOscillator();
+    lfo1.frequency.value = 0.08;
+    const lfoGain1 = ctx.createGain();
+    lfoGain1.gain.value = 1.5;
+    lfo1.connect(lfoGain1);
+    lfoGain1.connect(droneOsc1.frequency);
+    lfo1.start();
+    droneOsc1.connect(droneGain);
+    droneOsc1.start();
+
+    droneOsc2 = ctx.createOscillator();
+    droneOsc2.type = 'sine';
+    droneOsc2.frequency.value = 82.4; // E2
+    const lfo2 = ctx.createOscillator();
+    lfo2.frequency.value = 0.05;
+    const lfoGain2 = ctx.createGain();
+    lfoGain2.gain.value = 1.2;
+    lfo2.connect(lfoGain2);
+    lfoGain2.connect(droneOsc2.frequency);
+    lfo2.start();
+    droneOsc2.connect(droneGain);
+    droneOsc2.start();
+
+    // Harmonique haute douce
+    const osc3 = ctx.createOscillator();
+    osc3.type = 'sine';
+    osc3.frequency.value = 110;
+    const g3 = ctx.createGain(); g3.gain.value = 0.02;
+    osc3.connect(g3); g3.connect(masterGain);
+    osc3.start();
+
+    // Fade in progressif
+    masterGain.gain.linearRampToValueAtTime(1, ctx.currentTime + 3);
+  }
+
+  function playTransitionChime() {
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const freqs = [523.25, 659.25, 783.99, 1046.5]; // C5 E5 G5 C6
+    freqs.forEach((f, i) => {
+      const osc = ctx.createOscillator();
+      const g   = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = f;
+      g.gain.setValueAtTime(0, t + i * 0.12);
+      g.gain.linearRampToValueAtTime(0.18, t + i * 0.12 + 0.05);
+      g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.12 + 1.2);
+      osc.connect(g); g.connect(masterGain);
+      osc.start(t + i * 0.12);
+      osc.stop(t + i * 0.12 + 1.5);
+    });
+  }
+
+  function playGazeConfirm() {
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g   = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(880, t);
+    osc.frequency.linearRampToValueAtTime(1320, t + 0.15);
+    g.gain.setValueAtTime(0.12, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
+    osc.connect(g); g.connect(masterGain);
+    osc.start(t); osc.stop(t + 0.5);
+  }
+
+  return { initAudio, playTransitionChime, playGazeConfirm };
+})();
+
+/* ─────────────────────────────────────
+   2. COMPOSANT star-field
+───────────────────────────────────── */
+AFRAME.registerComponent('star-field', {
+  schema: {
+    count:   { type: 'number',  default: 300 },
+    radius:  { type: 'number',  default: 160 },
+    minSize: { type: 'number',  default: 0.03 },
+    maxSize: { type: 'number',  default: 0.08 },
+    color:   { type: 'color',   default: '#ffffff' }
+  },
+  init() {
+    const { count, radius, minSize, maxSize, color } = this.data;
+    const frag = document.createDocumentFragment();
+
+    for (let i = 0; i < count; i++) {
+      // Distribution sphérique uniforme
+      const theta = Math.random() * Math.PI * 2;
+      const phi   = Math.acos(2 * Math.random() - 1);
+      const r     = radius * (0.7 + 0.3 * Math.random());
+      const x = r * Math.sin(phi) * Math.cos(theta);
+      const y = r * Math.sin(phi) * Math.sin(theta);
+      const z = r * Math.cos(phi);
+      const size = minSize + Math.random() * (maxSize - minSize);
+      const bright = 0.5 + Math.random() * 0.5;
+
+      const el = document.createElement('a-sphere');
+      el.setAttribute('position', `${x} ${y} ${z}`);
+      el.setAttribute('radius', size);
+      el.setAttribute('segments-width', '4');
+      el.setAttribute('segments-height', '4');
+      el.setAttribute('material', `color: ${color}; emissive: ${color}; emissiveIntensity: ${bright}; shader: flat`);
+      // Scintillement (seulement 30% des étoiles pour les perf)
+      if (Math.random() < 0.3) {
+        const dur = 1500 + Math.random() * 3000;
+        el.setAttribute('animation', `property: material.emissiveIntensity; from: ${bright}; to: ${(bright * 0.2).toFixed(2)}; dur: ${dur}; loop: true; dir: alternate; easing: easeInOutSine`);
+      }
+      frag.appendChild(el);
+    }
+    this.el.appendChild(frag);
+  }
+});
+
+/* ─────────────────────────────────────
+   3. COMPOSANT nav-arrow (flèche sol pulsante)
+───────────────────────────────────── */
+AFRAME.registerComponent('nav-arrow', {
+  init() {
+    const el = this.el;
+    // Corps flèche
+    const shaft = document.createElement('a-box');
+    shaft.setAttribute('width',  '0.06');
+    shaft.setAttribute('height', '0.04');
+    shaft.setAttribute('depth',  '0.45');
+    shaft.setAttribute('position', '0 0 0.1');
+    shaft.setAttribute('material', 'color:#00d4ff; emissive:#00d4ff; emissiveIntensity:0.9; shader:flat; opacity:0.85; transparent:true');
+
+    // Tête flèche (triangle → boîte inclinée)
+    const head1 = document.createElement('a-box');
+    head1.setAttribute('width', '0.06'); head1.setAttribute('height', '0.04'); head1.setAttribute('depth', '0.35');
+    head1.setAttribute('position', '-0.18 0 -0.1');
+    head1.setAttribute('rotation', '0 -45 0');
+    head1.setAttribute('material', 'color:#00d4ff; emissive:#00d4ff; emissiveIntensity:0.9; shader:flat; opacity:0.85; transparent:true');
+
+    const head2 = document.createElement('a-box');
+    head2.setAttribute('width', '0.06'); head2.setAttribute('height', '0.04'); head2.setAttribute('depth', '0.35');
+    head2.setAttribute('position', '0.18 0 -0.1');
+    head2.setAttribute('rotation', '0 45 0');
+    head2.setAttribute('material', 'color:#00d4ff; emissive:#00d4ff; emissiveIntensity:0.9; shader:flat; opacity:0.85; transparent:true');
+
+    el.appendChild(shaft); el.appendChild(head1); el.appendChild(head2);
+
+    // Animation pulsation
+    el.setAttribute('animation__pulse',
+      'property: material.emissiveIntensity; from: 0.3; to: 1; dur: 900; loop: true; dir: alternate; easing: easeInOutSine');
+    el.setAttribute('animation__scale',
+      'property: scale; from: 1 1 1; to: 1.15 1 1.15; dur: 900; loop: true; dir: alternate; easing: easeInOutSine');
+  }
+});
+
+/* ─────────────────────────────────────
+   4. COMPOSANT data-flow (particules flux)
+───────────────────────────────────── */
+AFRAME.registerComponent('data-flow', {
+  schema: {
+    from:  { type: 'vec3',   default: { x: 0, y: 1, z: 0 } },
+    to:    { type: 'vec3',   default: { x: 0, y: 1, z: -5 } },
+    color: { type: 'color',  default: '#00d4ff' },
+    count: { type: 'number', default: 10 },
+    speed: { type: 'number', default: 4 }
+  },
+  init() {
+    this.particles = [];
+    const { from, to, color, count, speed } = this.data;
+    this.from  = new THREE.Vector3(from.x, from.y, from.z);
+    this.to    = new THREE.Vector3(to.x,   to.y,   to.z);
+    this.color = color;
+    this.total = count;
+    this.speed = speed;
+    this.totalDist = this.from.distanceTo(this.to);
+
+    for (let i = 0; i < count; i++) {
+      const sphere = document.createElement('a-sphere');
+      sphere.setAttribute('radius', '0.06');
+      sphere.setAttribute('segments-width',  '4');
+      sphere.setAttribute('segments-height', '4');
+      sphere.setAttribute('material', `color:${color}; emissive:${color}; emissiveIntensity:0.9; shader:flat; opacity:0.9; transparent:true`);
+      const t = i / count; // décalage initial
+      this.el.appendChild(sphere);
+      this.particles.push({ el: sphere, t });
+    }
+  },
+  tick(time, dt) {
+    const dtS = dt / 1000;
+    const { from, to, totalDist, speed, particles } = this;
+    const dir = new THREE.Vector3().subVectors(to, from).normalize();
+    particles.forEach(p => {
+      p.t += (speed * dtS) / totalDist;
+      if (p.t > 1) p.t -= 1;
+      const pos = new THREE.Vector3().lerpVectors(from, to, p.t);
+      // Légère ondulation perpendiculaire
+      const wave = Math.sin(p.t * Math.PI * 4 + time * 0.002) * 0.08;
+      pos.y += wave;
+      p.el.setAttribute('position', `${pos.x} ${pos.y} ${pos.z}`);
+    });
+  }
+});
+
+/* ─────────────────────────────────────
+   5. COMPOSANT ambient-particles
+───────────────────────────────────── */
+AFRAME.registerComponent('ambient-particles', {
+  init() {
+    this.particles = [];
+    // Particules flottantes autour de chaque station
+    const stations = [
+      { pos: [0, 0, -10],  color: '#0088ff' },
+      { pos: [10, 0, -18], color: '#ff8800' },
+      { pos: [10, 0, -30], color: '#aa00ff' },
+      { pos: [0, 0, -36],  color: '#00cc44' },
+      { pos: [-10, 0, -26], color: '#00eeff' }
+    ];
+    stations.forEach(s => {
+      for (let i = 0; i < 15; i++) {
+        const angle  = Math.random() * Math.PI * 2;
+        const radius = 1.5 + Math.random() * 2;
+        const height = 0.5 + Math.random() * 4;
+        const x = s.pos[0] + Math.cos(angle) * radius;
+        const z = s.pos[2] + Math.sin(angle) * radius;
+        const sphere = document.createElement('a-sphere');
+        sphere.setAttribute('radius', String(0.03 + Math.random() * 0.05));
+        sphere.setAttribute('segments-width',  '4');
+        sphere.setAttribute('segments-height', '4');
+        sphere.setAttribute('position', `${x} ${height} ${z}`);
+        sphere.setAttribute('material', `color:${s.color}; emissive:${s.color}; emissiveIntensity:0.8; shader:flat; opacity:0.7; transparent:true`);
+        const dur = 3000 + Math.random() * 4000;
+        const dY  = 0.3 + Math.random() * 0.7;
+        sphere.setAttribute('animation',
+          `property: position; to: ${x} ${height + dY} ${z}; dur: ${dur}; loop: true; dir: alternate; easing: easeInOutSine`);
+        this.el.appendChild(sphere);
+        this.particles.push({ el: sphere, baseX: x, baseZ: z, angle, speed: 0.1 + Math.random() * 0.2 });
+      }
+    });
+  }
+});
+
+/* ─────────────────────────────────────
+   6. COMPOSANT gaze-detail (gaze sur panneau → panneau détaillé)
+───────────────────────────────────── */
+AFRAME.registerComponent('gaze-target', {
+  init() {
+    this.gazeTimer = 0;
+    this.gazing    = false;
+    this.detail    = null;
+
+    this.el.addEventListener('mouseenter', () => {
+      this.gazing = true;
+      this.gazeTimer = 0;
+    });
+    this.el.addEventListener('mouseleave', () => {
+      this.gazing = false;
+      this.gazeTimer = 0;
+      if (this.detail) this.hideDetail();
+    });
+    this.el.addEventListener('click', () => {
+      if (this.detail) this.showDetail();
+    });
+  },
+  tick(time, dt) {
+    if (!this.gazing) return;
+    this.gazeTimer += dt;
+    if (this.gazeTimer >= 2000 && this.detail === null) {
+      this.showDetail();
+    }
+  },
+  findDetail() {
+    const stationEl = this.el.parentEl;
+    if (!stationEl) return null;
+    const panels = stationEl.querySelectorAll('.detail-panel');
+    return panels.length ? panels[0] : null;
+  },
+  showDetail() {
+    if (!this.detail) this.detail = this.findDetail();
+    if (!this.detail) return;
+    AudioMgr.playGazeConfirm();
+    this.detail.setAttribute('visible', 'true');
+    this.detail.setAttribute('animation__appear',
+      'property: scale; from: 0.5 0.5 0.5; to: 1 1 1; dur: 400; easing: easeOutBack');
+    this.detail.setAttribute('animation__fade',
+      'property: components.material.data.opacity; from: 0; to: 0.97; dur: 400; easing: easeOutQuad');
+  },
+  hideDetail() {
+    if (!this.detail) return;
+    this.detail.setAttribute('animation__disappear',
+      'property: scale; from: 1 1 1; to: 0.5 0.5 0.5; dur: 300; easing: easeInBack');
+    const d = this.detail;
+    setTimeout(() => { d.setAttribute('visible', 'false'); }, 320);
+    this.detail = null;
+  }
+});
+
+// Attacher le composant gaze-target à chaque panneau d'info
+document.addEventListener('DOMContentLoaded', () => {
+  document.querySelectorAll('.gaze-target').forEach(el => {
+    el.setAttribute('gaze-target', '');
+  });
+});
+
+/* ─────────────────────────────────────
+   7. DÉTECTION PROXIMITÉ STATIONS
+───────────────────────────────────── */
+const STATIONS = [
+  { id: 'station-1', name: 'COLLECTE',         pos: new THREE.Vector3(0, 0, -10),  next: '→  TRAITEMENT',  color: '#0088ff' },
+  { id: 'station-2', name: 'TRAITEMENT',        pos: new THREE.Vector3(10, 0, -18), next: '→  ANONYMISATION', color: '#ff8800' },
+  { id: 'station-3', name: 'ANONYMISATION',     pos: new THREE.Vector3(10, 0, -30), next: '→  DIFFUSION',   color: '#aa00ff' },
+  { id: 'station-4', name: 'DIFFUSION OPEN DATA', pos: new THREE.Vector3(0, 0, -36), next: '→  IA & RÉUTILISATION', color: '#00cc44' },
+  { id: 'station-5', name: 'IA & RÉUTILISATION', pos: new THREE.Vector3(-10, 0, -26), next: '✦  FIN DU PARCOURS', color: '#00eeff' },
+];
+
+const PROX_RADIUS = 5.5;
+let lastStationIdx = -1;
+
+function updateStationProximity(camWorldPos) {
+  let closest = -1, closestDist = Infinity;
+  STATIONS.forEach((s, i) => {
+    const d = camWorldPos.distanceTo(s.pos);
+    if (d < closestDist) { closestDist = d; closest = i; }
+  });
+
+  if (closestDist < PROX_RADIUS && closest !== lastStationIdx) {
+    lastStationIdx = closest;
+    const s = STATIONS[closest];
+    document.getElementById('station-name').textContent = s.name;
+    const signEl = document.getElementById('next-station-sign');
+    const signTxt = document.getElementById('next-sign-text');
+    if (signEl && signTxt) {
+      signTxt.setAttribute('value', s.next);
+      signTxt.setAttribute('color', s.color);
+    }
+    AudioMgr.playTransitionChime();
+  } else if (closestDist >= PROX_RADIUS && lastStationIdx !== -1) {
+    // En dehors de toute station
+  }
+}
+
+/* ─────────────────────────────────────
+   8. BOUCLE TICK SCÈNE
+───────────────────────────────────── */
+document.querySelector('a-scene').addEventListener('loaded', () => {
+  const cam      = document.getElementById('cam');
+  const rigEl    = document.getElementById('rig');
+  const camPos   = new THREE.Vector3();
+  const nextSign = document.getElementById('next-station-sign');
+  let ticker = 0;
+
+  document.querySelector('a-scene').addEventListener('renderstart', function onFirstRender() {
+    document.querySelector('a-scene').removeEventListener('renderstart', onFirstRender);
+  });
+
+  // Tick de proximité (toutes les ~15 frames pour les perf)
+  document.querySelector('a-scene').addEventListener('tick', function(evt) {
+    ticker++;
+    if (ticker % 15 !== 0) return;
+    const rig = rigEl.object3D;
+    camPos.setFromMatrixPosition(rig.matrixWorld);
+    updateStationProximity(camPos);
+
+    // Suivre la caméra avec le panneau "next station"
+    if (nextSign && cam) {
+      const camObj = cam.object3D;
+      const worldPos = new THREE.Vector3();
+      camObj.getWorldPosition(worldPos);
+      const dir = new THREE.Vector3(-Math.sin(camObj.rotation.y), 0, -Math.cos(camObj.rotation.y));
+      const signPos = worldPos.clone().add(dir.multiplyScalar(4)).add(new THREE.Vector3(0, 0.2, 0));
+      nextSign.object3D.position.copy(signPos);
+      nextSign.object3D.lookAt(worldPos);
+    }
+  });
+});
+
+/* ─────────────────────────────────────
+   9. SPLASH SCREEN
+───────────────────────────────────── */
+function enterExperience() {
+  AudioMgr.initAudio();
+  const splash = document.getElementById('splash');
+  splash.classList.add('hidden');
+  setTimeout(() => { splash.style.display = 'none'; }, 1300);
+  document.getElementById('hud').classList.add('visible');
+}
+
+// Démarrer l'audio sur toute interaction utilisateur
+['click', 'touchstart', 'keydown'].forEach(ev => {
+  document.addEventListener(ev, () => AudioMgr.initAudio(), { once: true });
+});
+</script>
+
+</body>
+</html>
